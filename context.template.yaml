@@ -1,0 +1,32 @@
+# ── Outreach Agent Config ──────────────────────────────────────────
+# Copy this file to context.yaml and fill in your details.
+# context.yaml is gitignored — your info stays private.
+
+# Your full name (appears in the email signature prompt)
+your_name: "Harsh Singh"
+
+# Path to your resume/CV — PDF or plain text (.txt)
+cv_path: "resume.pdf"
+
+# Your GitHub profile URL (leave blank "" if you don't want to include it)
+github_url: "https://github.com/your-username"
+
+# Your contacts spreadsheet (Excel or CSV)
+# Required columns: Name, Company, Role, Email
+# Optional columns: LinkedIn, Notes
+contacts_file: "contacts.xlsx"
+
+# Groq model to use
+# llama-3.3-70b-versatile  →  best quality  (recommended)
+# llama-3.1-8b-instant     →  fastest, good for large batches
+model: "llama-3.3-70b-versatile"
+
+# Anything extra about you that's NOT in your resume —
+# what roles you're targeting, cities you're open to,
+# side projects, what excites you about startups vs enterprise, etc.
+additional_context: |
+  I am actively looking for full-time roles in [your target area — e.g. product, growth, engineering].
+  Open to remote or [your city].
+  Particularly excited about [industry/domain you care about].
+  I bring [one key differentiator not obvious from the CV].
+  I am not looking for freelance or contract roles right now.

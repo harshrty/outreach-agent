@@ -1,0 +1,18 @@
+.env
+context.yaml
+*.pdf
+*.xlsx
+!create_sample_contacts.py
+outreach_output_*.xlsx
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Dashboard runtime files
+outreach.db
+backend/uploads/
+
+# Frontend build
+frontend/node_modules/
+frontend/dist/
