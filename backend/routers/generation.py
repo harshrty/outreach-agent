@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from backend.database import get_db, SessionLocal
 from backend.models import Contact, OutreachSession
 from backend.schemas import GenerateRequest
-from core.email_generator import generate_emails, build_system_prompt
+from core.email_generator import generate_emails, build_system_prompt, build_contact_block, _split_subject_body
 
 router = APIRouter(prefix="/api/sessions/{session_id}", tags=["generation"])
 
@@ -78,14 +78,12 @@ async def _run_generation(
             await q.put({"type": "complete", "generated_count": 0, "error_count": 0})
             return
 
-        rows = [
-            {
-                "Name": c.name, "Company": c.company, "Role": c.role,
-                "Email": c.email, "LinkedIn": c.linkedin, "Notes": c.notes,
-                "_contact_id": c.id,
-            }
-            for c in contacts
-        ]
+        email_col = s.email_col or "Email"
+        rows = []
+        for c in contacts:
+            raw = json.loads(c.raw_data or "{}")
+            raw["_contact_id"] = c.id
+            rows.append(raw)
         contacts_df = pd.DataFrame(rows)
 
         generated = 0
@@ -132,21 +130,14 @@ async def _run_generation(
             model = context.get("model", "llama-3.3-70b-versatile")
             total = len(contacts_df)
 
-            from core.email_generator import _split_subject_body
-
             for i, (_, row) in enumerate(contacts_df.iterrows(), 1):
                 contact_id = int(row["_contact_id"])
-                name = str(row.get("Name", "")).strip()
-                company = str(row.get("Company", "")).strip()
-                role = str(row.get("Role", "")).strip()
-                linkedin = str(row.get("LinkedIn", "")).strip()
-                notes = str(row.get("Notes", "")).strip()
-
-                contact_block = f"Name: {name}\nCompany: {company}\nTheir role: {role}"
-                if notes and notes.lower() != "nan":
-                    contact_block += f"\nExtra context: {notes}"
-                if linkedin and linkedin.lower() != "nan":
-                    contact_block += f"\nLinkedIn: {linkedin}"
+                # Best-effort display name
+                name = str(row.get("Name", row.get("name", row.get("Full Name", "")))).strip()
+                if name.lower() == "nan":
+                    name = ""
+                # Build contact block from all non-email, non-id columns
+                contact_block = build_contact_block(row, email_col)
 
                 try:
                     response = client.chat.completions.create(

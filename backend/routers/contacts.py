@@ -1,4 +1,5 @@
 import io
+import json
 from typing import Optional
 
 import pandas as pd
@@ -64,20 +65,13 @@ def export_contacts(session_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "Session not found")
 
     contacts = db.query(Contact).filter(Contact.session_id == session_id).all()
-    rows = [
-        {
-            "Name": c.name,
-            "Company": c.company,
-            "Role": c.role,
-            "Email": c.email,
-            "LinkedIn": c.linkedin,
-            "Notes": c.notes,
-            "Generated_Subject": c.subject,
-            "Generated_Email": c.body,
-            "Send_Status": c.send_status,
-        }
-        for c in contacts
-    ]
+    rows = []
+    for c in contacts:
+        raw = json.loads(c.raw_data or "{}")
+        raw["Generated_Subject"] = c.subject
+        raw["Generated_Email"] = c.body
+        raw["Send_Status"] = c.send_status
+        rows.append(raw)
 
     df = pd.DataFrame(rows)
     buf = io.BytesIO()

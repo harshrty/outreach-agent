@@ -7,11 +7,8 @@ class ContactOut(BaseModel):
     id: int
     session_id: int
     name: str
-    company: str
-    role: str
     email: str
-    linkedin: str
-    notes: str
+    raw_data: str = "{}"
     subject: str
     body: str
     generation_status: str

@@ -1,10 +1,44 @@
 import os
+import re
 from typing import Callable, Optional
 import pandas as pd
 from groq import Groq
 from dotenv import load_dotenv
 
 load_dotenv()
+
+_EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+_EMAIL_COL_NAMES = {'email', 'e-mail', 'mail', 'email address', 'emailaddress',
+                    'e mail', 'contact email', 'work email', 'personal email'}
+
+
+def detect_email_col(df: pd.DataFrame) -> Optional[str]:
+    """Return the column name that contains email addresses, or None."""
+    # 1. Match by column name
+    for col in df.columns:
+        if col.strip().lower() in _EMAIL_COL_NAMES:
+            return col
+    # 2. Match by scanning values — pick first column where ≥50% of sample look like emails
+    for col in df.columns:
+        sample = df[col].dropna().astype(str).head(10)
+        if len(sample) == 0:
+            continue
+        hits = sample.apply(lambda v: bool(_EMAIL_RE.match(v.strip()))).sum()
+        if hits / len(sample) >= 0.5:
+            return col
+    return None
+
+
+def build_contact_block(row: pd.Series, email_col: str) -> str:
+    """Build a contact context block from any row, skipping the email column."""
+    lines = []
+    for col, val in row.items():
+        if col == email_col or col == "_contact_id":
+            continue
+        v = str(val).strip()
+        if v and v.lower() != "nan":
+            lines.append(f"{col}: {v}")
+    return "\n".join(lines)
 
 
 def build_system_prompt(context: dict, cv_text: str, github_summary: str) -> str:
@@ -73,11 +107,15 @@ def generate_emails(
     system_prompt = build_system_prompt(context, cv_text, github_summary)
     model = context.get("model", "llama-3.3-70b-versatile")
 
+    email_col = detect_email_col(contacts_df)
+    if not email_col:
+        raise ValueError("Could not find an email column in the contacts file. Make sure at least one column contains email addresses.")
+
     results = []
     total = len(contacts_df)
 
     def _default_progress(i, total, name, company, subject, body):
-        display = f"{name} @ {company}" if company else name
+        display = f"{name}" if name else f"row {i}"
         if subject is not None:
             print(f"[{i}/{total}] {display} ... done")
         else:
@@ -86,18 +124,15 @@ def generate_emails(
     cb = progress_callback or _default_progress
 
     for i, (_, row) in enumerate(contacts_df.iterrows(), 1):
-        name = str(row.get("Name", "")).strip()
-        company = str(row.get("Company", "")).strip()
-        role = str(row.get("Role", "")).strip()
-        email_addr = str(row.get("Email", "")).strip()
-        linkedin = str(row.get("LinkedIn", "")).strip()
-        notes = str(row.get("Notes", "")).strip()
+        email_addr = str(row.get(email_col, "")).strip()
+        # Best-effort name for display/progress
+        name = ""
+        for nc in ("Name", "name", "Full Name", "full_name", "Contact", "First Name"):
+            if nc in row and str(row[nc]).strip().lower() not in ("", "nan"):
+                name = str(row[nc]).strip()
+                break
 
-        contact_block = f"Name: {name}\nCompany: {company}\nTheir role: {role}"
-        if notes and notes.lower() != "nan":
-            contact_block += f"\nExtra context: {notes}"
-        if linkedin and linkedin.lower() != "nan":
-            contact_block += f"\nLinkedIn: {linkedin}"
+        contact_block = build_contact_block(row, email_col)
 
         try:
             response = client.chat.completions.create(
@@ -118,7 +153,7 @@ def generate_emails(
 
             raw = response.choices[0].message.content.strip()
             subject, body = _split_subject_body(raw)
-            cb(i, total, name, company, subject, body)
+            cb(i, total, name, "", subject, body)
 
             results.append(
                 {
@@ -130,7 +165,7 @@ def generate_emails(
             )
 
         except Exception as e:
-            cb(i, total, name, company, None, str(e))
+            cb(i, total, name, "", None, str(e))
             results.append(
                 {
                     **{k: row.get(k, "") for k in contacts_df.columns},

@@ -36,7 +36,7 @@ export default function EmailEditModal({ contact, onClose }: Props) {
         <div className="flex items-center justify-between px-6 py-4 border-b">
           <div>
             <h2 className="text-lg font-semibold text-gray-900">Edit Email</h2>
-            <p className="text-sm text-gray-500">{contact.name} · {contact.company}</p>
+            <p className="text-sm text-gray-500">{contact.name || contact.email}</p>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
             <X size={20} />

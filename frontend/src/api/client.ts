@@ -62,6 +62,17 @@ export const sendBulk = (sessionId: number, contactIds: number[]) =>
     body: JSON.stringify({ contact_ids: contactIds }),
   })
 
+// Blacklist
+export const getBlacklist = () => request<import('../types').BlacklistEntry[]>('/api/blacklist')
+export const getBlacklistStats = () => request<import('../types').BlacklistStats>('/api/blacklist/stats')
+export const addToBlacklist = (value: string, reason = '') =>
+  request<import('../types').BlacklistEntry>('/api/blacklist', {
+    method: 'POST',
+    body: JSON.stringify({ value, reason }),
+  })
+export const removeFromBlacklist = (id: number) =>
+  request(`/api/blacklist/${id}`, { method: 'DELETE' })
+
 // Settings
 export const getSmtpConfig = () => request<SmtpConfig>('/api/settings/smtp')
 export const updateSmtpConfig = (data: Omit<SmtpConfig, 'configured'> & { password: string }) =>

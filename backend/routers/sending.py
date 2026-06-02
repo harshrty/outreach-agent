@@ -10,6 +10,7 @@ from backend.database import get_db, SessionLocal
 from backend.models import Contact, OutreachSession, SmtpConfig
 from backend.schemas import BulkSendRequest
 from backend.crypto import decrypt
+from backend.guard import check_flags, record_sent
 from core.email_sender import send_email
 
 router = APIRouter(prefix="/api/sessions/{session_id}/send", tags=["sending"])
@@ -46,6 +47,13 @@ def send_one(session_id: int, body: dict, db: Session = Depends(get_db)):
     if not contact.subject or not contact.body:
         raise HTTPException(400, "Email not yet generated for this contact")
 
+    # Guard: blacklist check
+    flags = check_flags(contact.email, db)
+    if flags["blacklisted"]:
+        contact.send_status = "blocked"
+        db.commit()
+        raise HTTPException(403, f"{contact.email} is on the blacklist")
+
     smtp = _get_smtp_dict(db)
     s = db.get(OutreachSession, session_id)
 
@@ -54,6 +62,7 @@ def send_one(session_id: int, body: dict, db: Session = Depends(get_db)):
         contact.send_status = "sent"
         contact.sent_at = datetime.utcnow()
         contact.send_error = ""
+        record_sent(contact.email, session_id, contact.name, db)
     except Exception as e:
         contact.send_status = "error"
         contact.send_error = str(e)
@@ -96,6 +105,7 @@ async def _run_bulk_send(
     db = SessionLocal()
     sent = 0
     errors = 0
+    blocked = 0
     try:
         for contact_id in contact_ids:
             contact = db.query(Contact).filter(
@@ -103,6 +113,18 @@ async def _run_bulk_send(
             ).first()
 
             if not contact or contact.send_status == "sent":
+                continue
+
+            # Guard: skip blacklisted
+            flags = check_flags(contact.email, db)
+            if flags["blacklisted"]:
+                contact.send_status = "blocked"
+                db.commit()
+                blocked += 1
+                loop.call_soon_threadsafe(q.put_nowait, {
+                    "type": "blocked", "contact_id": contact_id,
+                    "message": f"{contact.email} is blacklisted"
+                })
                 continue
 
             def do_send(c=contact):
@@ -113,6 +135,7 @@ async def _run_bulk_send(
                 contact.send_status = "sent"
                 contact.sent_at = datetime.utcnow()
                 contact.send_error = ""
+                record_sent(contact.email, session_id, contact.name, db)
                 db.commit()
                 sent += 1
                 loop.call_soon_threadsafe(q.put_nowait, {"type": "sent", "contact_id": contact_id})
@@ -127,7 +150,7 @@ async def _run_bulk_send(
 
     finally:
         db.close()
-        await q.put({"type": "done", "sent_count": sent, "error_count": errors})
+        await q.put({"type": "done", "sent_count": sent, "error_count": errors, "blocked_count": blocked})
         _send_queues.pop(session_id, None)
 
 

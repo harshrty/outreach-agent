@@ -2,19 +2,30 @@ export interface Contact {
   id: number
   session_id: number
   name: string
-  company: string
-  role: string
   email: string
-  linkedin: string
-  notes: string
+  raw_data: string   // JSON string of all original columns
+  flags: string      // JSON string: {"already_sent": bool, "blacklisted": bool}
   subject: string
   body: string
   generation_status: 'pending' | 'generated' | 'error'
-  send_status: 'unsent' | 'sent' | 'error'
+  send_status: 'unsent' | 'sent' | 'error' | 'blocked'
   generation_error: string
   send_error: string
   sent_at: string | null
   created_at: string
+}
+
+export interface BlacklistEntry {
+  id: number
+  value: string
+  reason: string
+  added_at: string
+}
+
+export interface BlacklistStats {
+  blacklist_count: number
+  history_total: number
+  unique_emails_sent: number
 }
 
 export interface Session {

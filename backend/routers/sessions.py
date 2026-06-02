@@ -1,5 +1,6 @@
 import os
 import io
+import json
 import shutil
 from pathlib import Path
 from datetime import datetime
@@ -12,8 +13,10 @@ from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.models import OutreachSession, Contact
 from backend.schemas import SessionOut, SessionDetail
+from backend.guard import check_flags_bulk
 from core.cv_parser import parse_cv
 from core.github_fetcher import fetch_github_info
+from core.email_generator import detect_email_col
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 
@@ -75,10 +78,13 @@ async def create_session(
     except Exception as e:
         raise HTTPException(400, f"Could not parse contacts file: {e}")
 
-    required_cols = {"Name", "Company", "Role", "Email"}
-    missing = required_cols - set(contacts_df.columns)
-    if missing:
-        raise HTTPException(400, f"Contacts file missing required columns: {missing}")
+    email_col = detect_email_col(contacts_df)
+    if not email_col:
+        raise HTTPException(
+            400,
+            "Could not find an email column. Make sure at least one column contains "
+            "email addresses (e.g. a column named 'Email', 'Mail', or values like 'user@example.com')."
+        )
 
     # Parse CV if provided
     cv_text = ""
@@ -107,31 +113,57 @@ async def create_session(
         additional_context=additional_context,
         cv_text=cv_text,
         github_summary=github_summary,
+        email_col=email_col,
         status="pending",
     )
     db.add(db_session)
     db.flush()
 
-    # Create contacts
+    # Bulk-check all emails against sent_history + blacklist before inserting
+    all_emails = []
     for _, row in contacts_df.iterrows():
-        def safe(col):
-            v = row.get(col, "")
-            return "" if str(v).lower() == "nan" else str(v).strip()
+        v = str(row.get(email_col, "")).strip()
+        all_emails.append("" if v.lower() == "nan" else v)
+    flags_map = check_flags_bulk(all_emails, db)
+
+    duplicate_count = sum(1 for f in flags_map.values() if f["already_sent"])
+    blocked_count = sum(1 for f in flags_map.values() if f["blacklisted"])
+
+    # Create contacts — store all columns in raw_data, detect email dynamically
+    for (_, row), email_val in zip(contacts_df.iterrows(), all_emails):
+        def safe(v):
+            s = str(v).strip()
+            return "" if s.lower() == "nan" else s
+
+        # Best-effort display name from common column names
+        name = ""
+        for nc in ("Name", "name", "Full Name", "full_name", "Contact Name", "Contact", "First Name"):
+            if nc in row and safe(row[nc]):
+                name = safe(row[nc])
+                break
+
+        # Store all columns as JSON for flexible LLM use
+        raw = {col: safe(row[col]) for col in contacts_df.columns}
+
+        contact_flags = flags_map.get(email_val, {"already_sent": False, "blacklisted": False})
+        initial_send_status = "blocked" if contact_flags["blacklisted"] else "unsent"
 
         contact = Contact(
             session_id=db_session.id,
-            name=safe("Name"),
-            company=safe("Company"),
-            role=safe("Role"),
-            email=safe("Email"),
-            linkedin=safe("LinkedIn"),
-            notes=safe("Notes"),
+            name=name,
+            email=email_val,
+            raw_data=json.dumps(raw),
+            flags=json.dumps(contact_flags),
+            send_status=initial_send_status,
         )
         db.add(contact)
 
     db.commit()
     db.refresh(db_session)
-    return _session_out(db_session)
+    result = _session_out(db_session)
+    result["duplicate_count"] = duplicate_count
+    result["blocked_count"] = blocked_count
+    return result
 
 
 @router.delete("/{session_id}")

@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Save, CheckCircle2, AlertCircle, Loader2, Eye, EyeOff } from 'lucide-react'
-import { getSmtpConfig, updateSmtpConfig, testSmtp, getContextSettings, updateContextSettings } from '../api/client'
+import { ArrowLeft, Save, CheckCircle2, AlertCircle, Loader2, Eye, EyeOff, Trash2, Plus, ShieldOff, History } from 'lucide-react'
+import { getSmtpConfig, updateSmtpConfig, testSmtp, getContextSettings, updateContextSettings, getBlacklist, getBlacklistStats, addToBlacklist, removeFromBlacklist } from '../api/client'
 
 export default function SettingsPage() {
   const navigate = useNavigate()
@@ -214,7 +214,112 @@ export default function SettingsPage() {
             </button>
           </div>
         </section>
+
+        {/* Blacklist & Sent History */}
+        <BlacklistSection />
       </main>
     </div>
+  )
+}
+
+function BlacklistSection() {
+  const qc = useQueryClient()
+  const [newValue, setNewValue] = useState('')
+  const [addError, setAddError] = useState('')
+
+  const { data: entries = [] } = useQuery({ queryKey: ['blacklist'], queryFn: getBlacklist })
+  const { data: stats } = useQuery({ queryKey: ['blacklist-stats'], queryFn: getBlacklistStats })
+
+  const addMutation = useMutation({
+    mutationFn: () => addToBlacklist(newValue.trim()),
+    onSuccess: () => {
+      setNewValue('')
+      setAddError('')
+      qc.invalidateQueries({ queryKey: ['blacklist'] })
+      qc.invalidateQueries({ queryKey: ['blacklist-stats'] })
+    },
+    onError: (e: any) => setAddError(e.message),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => removeFromBlacklist(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['blacklist'] })
+      qc.invalidateQueries({ queryKey: ['blacklist-stats'] })
+    },
+  })
+
+  function handleAdd() {
+    if (!newValue.trim()) { setAddError('Enter an email or @domain.com'); return }
+    addMutation.mutate()
+  }
+
+  return (
+    <section className="bg-white rounded-2xl border border-gray-200 p-6">
+      <h2 className="text-base font-semibold text-gray-900 mb-1">Blacklist & Sent History</h2>
+      <p className="text-sm text-gray-500 mb-5">
+        Block email addresses or entire domains. Contacts matching the blacklist cannot be sent to.
+      </p>
+
+      {/* Stats */}
+      {stats && (
+        <div className="flex gap-4 mb-5">
+          <div className="flex items-center gap-2 bg-gray-50 rounded-xl px-4 py-3 text-sm">
+            <History size={14} className="text-gray-400" />
+            <span className="text-gray-500">Emails sent:</span>
+            <span className="font-semibold text-gray-900">{stats.unique_emails_sent} unique</span>
+          </div>
+          <div className="flex items-center gap-2 bg-red-50 rounded-xl px-4 py-3 text-sm">
+            <ShieldOff size={14} className="text-red-400" />
+            <span className="text-gray-500">Blacklisted:</span>
+            <span className="font-semibold text-red-700">{stats.blacklist_count} entries</span>
+          </div>
+        </div>
+      )}
+
+      {/* Add entry */}
+      <div className="flex gap-2 mb-4">
+        <input
+          type="text"
+          value={newValue}
+          onChange={(e) => setNewValue(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
+          placeholder="email@example.com or @domain.com"
+          className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        />
+        <button
+          onClick={handleAdd}
+          disabled={addMutation.isPending}
+          className="flex items-center gap-1.5 text-sm bg-red-600 text-white px-4 py-2 rounded-xl hover:bg-red-700 font-medium disabled:opacity-50"
+        >
+          {addMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+          Block
+        </button>
+      </div>
+      {addError && <p className="text-xs text-red-500 mb-3">{addError}</p>}
+
+      {/* List */}
+      {entries.length === 0 ? (
+        <p className="text-sm text-gray-400 text-center py-6">No blacklist entries yet.</p>
+      ) : (
+        <div className="divide-y divide-gray-100 border border-gray-200 rounded-xl overflow-hidden">
+          {entries.map((e) => (
+            <div key={e.id} className="flex items-center justify-between px-4 py-3 hover:bg-gray-50">
+              <div>
+                <span className="text-sm font-mono font-medium text-gray-800">{e.value}</span>
+                {e.reason && <span className="text-xs text-gray-400 ml-2">— {e.reason}</span>}
+              </div>
+              <button
+                onClick={() => deleteMutation.mutate(e.id)}
+                className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                title="Remove from blacklist"
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
