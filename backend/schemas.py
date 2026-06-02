@@ -9,6 +9,7 @@ class ContactOut(BaseModel):
     name: str
     email: str
     raw_data: str = "{}"
+    flags: str = "{}"
     subject: str
     body: str
     generation_status: str
@@ -20,6 +21,13 @@ class ContactOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class ContactsPage(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    items: list[ContactOut]
 
 
 class ContactPatch(BaseModel):

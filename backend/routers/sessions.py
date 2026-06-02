@@ -46,14 +46,12 @@ def list_sessions(db: Session = Depends(get_db)):
     return [_session_out(s) for s in sessions]
 
 
-@router.get("/{session_id}", response_model=SessionDetail)
+@router.get("/{session_id}", response_model=SessionOut)
 def get_session(session_id: int, db: Session = Depends(get_db)):
     s = db.get(OutreachSession, session_id)
     if not s:
         raise HTTPException(404, "Session not found")
-    result = _session_out(s)
-    result["contacts"] = s.contacts
-    return result
+    return _session_out(s)
 
 
 @router.post("", response_model=SessionOut)

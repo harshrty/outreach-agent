@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Download, RefreshCw, Settings, Mail, CheckCircle2, AlertCircle, Clock } from 'lucide-react'
+import { ArrowLeft, Download, RefreshCw, Settings, Mail, CheckCircle2, AlertCircle, Clock, ChevronLeft, ChevronRight } from 'lucide-react'
 import { getContacts, getSession, startGeneration, exportContacts } from '../api/client'
 import { useSessionStore } from '../store/useSessionStore'
 import ContactsTable from '../components/ContactsTable'
@@ -9,6 +9,8 @@ import BulkSendToolbar from '../components/BulkSendToolbar'
 import GenerationProgressBar from '../components/GenerationProgressBar'
 import EmailEditModal from '../components/EmailEditModal'
 import EmailPreviewModal from '../components/EmailPreviewModal'
+
+const PAGE_SIZE = 50
 
 export default function SessionPage() {
   const { id } = useParams<{ id: string }>()
@@ -23,7 +25,11 @@ export default function SessionPage() {
   } = useSessionStore()
 
   const [statusFilter, setStatusFilter] = useState('all')
+  const [page, setPage] = useState(1)
   const [genError, setGenError] = useState('')
+
+  // Reset to page 1 when filter changes
+  useEffect(() => { setPage(1) }, [statusFilter])
 
   const { data: session, refetch: refetchSession } = useQuery({
     queryKey: ['session', sessionId],
@@ -31,30 +37,25 @@ export default function SessionPage() {
     refetchInterval: isGenerating ? 3000 : false,
   })
 
-  const { data: rawContacts = [], refetch: refetchContacts } = useQuery({
-    queryKey: ['contacts', sessionId],
-    queryFn: () => getContacts(sessionId),
+  const { data: contactsPage, refetch: refetchContacts, isFetching } = useQuery({
+    queryKey: ['contacts', sessionId, statusFilter, page],
+    queryFn: () => getContacts(sessionId, statusFilter, page, PAGE_SIZE),
     staleTime: 0,
+    placeholderData: (prev) => prev,
   })
 
   useEffect(() => {
-    setContacts(rawContacts)
-  }, [rawContacts, setContacts])
+    if (contactsPage?.items) setContacts(contactsPage.items)
+  }, [contactsPage, setContacts])
 
-  // Filter contacts for display
-  const displayContacts = contacts.filter((c) => {
-    if (statusFilter === 'all') return true
-    if (statusFilter === 'pending') return c.generation_status === 'pending'
-    if (statusFilter === 'generated') return c.generation_status === 'generated'
-    if (statusFilter === 'sent') return c.send_status === 'sent'
-    if (statusFilter === 'error') return c.generation_status === 'error' || c.send_status === 'error'
-    return true
-  })
+  const totalContacts = contactsPage?.total ?? 0
+  const totalPages = Math.ceil(totalContacts / PAGE_SIZE)
 
   async function handleGenerateStart() {
     setGenError('')
     setGenerating(true)
-    setGenerationProgress(0, contacts.filter((c) => c.generation_status === 'pending').length)
+    // Count pending in current session (use session stats)
+    setGenerationProgress(0, (session?.contact_count ?? 0) - (session?.generated_count ?? 0))
 
     try {
       await startGeneration(sessionId)
@@ -98,10 +99,10 @@ export default function SessionPage() {
     }
   }
 
-  const totalCount = contacts.length
-  const draftedCount = contacts.filter((c) => c.generation_status === 'generated').length
-  const sentCount = contacts.filter((c) => c.send_status === 'sent').length
-  const errorCount = contacts.filter((c) => c.generation_status === 'error' || c.send_status === 'error').length
+  // Stats from session (not filtered contacts)
+  const totalCount = session?.contact_count ?? 0
+  const draftedCount = session?.generated_count ?? 0
+  const sentCount = session?.sent_count ?? 0
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
@@ -123,7 +124,7 @@ export default function SessionPage() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => { refetchContacts(); refetchSession() }}
-            className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+            className={`p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors ${isFetching ? 'animate-spin' : ''}`}
             title="Refresh"
           >
             <RefreshCw size={16} />
@@ -134,10 +135,7 @@ export default function SessionPage() {
           >
             <Download size={14} /> Export
           </button>
-          <button
-            onClick={() => navigate('/settings')}
-            className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg"
-          >
+          <button onClick={() => navigate('/settings')} className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg">
             <Settings size={16} />
           </button>
         </div>
@@ -146,19 +144,14 @@ export default function SessionPage() {
       {/* Stats row */}
       <div className="bg-white border-b border-gray-200 px-6 py-3 flex items-center gap-6 text-sm">
         <div className="flex items-center gap-1.5 text-gray-600">
-          <Mail size={14} /> <span className="font-medium">{totalCount}</span> total
+          <Mail size={14} /> <span className="font-medium">{totalCount.toLocaleString()}</span> total
         </div>
         <div className="flex items-center gap-1.5 text-blue-600">
-          <Clock size={14} /> <span className="font-medium">{draftedCount}</span> drafted
+          <Clock size={14} /> <span className="font-medium">{draftedCount.toLocaleString()}</span> drafted
         </div>
         <div className="flex items-center gap-1.5 text-green-600">
-          <CheckCircle2 size={14} /> <span className="font-medium">{sentCount}</span> sent
+          <CheckCircle2 size={14} /> <span className="font-medium">{sentCount.toLocaleString()}</span> sent
         </div>
-        {errorCount > 0 && (
-          <div className="flex items-center gap-1.5 text-red-500">
-            <AlertCircle size={14} /> <span className="font-medium">{errorCount}</span> errors
-          </div>
-        )}
         {isGenerating && (
           <span className="ml-auto text-xs text-indigo-600 font-medium animate-pulse">⚡ Generating…</span>
         )}
@@ -170,37 +163,55 @@ export default function SessionPage() {
         </div>
       )}
 
-      {/* Generation progress */}
       <GenerationProgressBar />
 
-      {/* Toolbar */}
       <BulkSendToolbar
         sessionId={sessionId}
         contacts={contacts}
         onGenerateStart={handleGenerateStart}
         statusFilter={statusFilter}
         onStatusFilterChange={setStatusFilter}
+        session={session}
       />
 
       {/* Table */}
-      <div className="flex-1 bg-white mx-0 overflow-hidden border-b border-gray-200">
-        <ContactsTable contacts={displayContacts} sessionId={sessionId} />
+      <div className="flex-1 bg-white overflow-hidden border-b border-gray-200">
+        <ContactsTable contacts={contacts} sessionId={sessionId} />
       </div>
 
-      {/* Edit modal */}
-      {editingContact && (
-        <EmailEditModal
-          contact={editingContact}
-          onClose={() => setEditingContact(null)}
-        />
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="bg-white border-t border-gray-200 px-6 py-3 flex items-center justify-between text-sm">
+          <span className="text-gray-500">
+            Showing {((page - 1) * PAGE_SIZE) + 1}–{Math.min(page * PAGE_SIZE, totalContacts).toLocaleString()} of {totalContacts.toLocaleString()} contacts
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setPage(p => Math.max(1, p - 1))}
+              disabled={page === 1}
+              className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <span className="px-3 py-1 text-gray-700 font-medium">
+              {page} / {totalPages}
+            </span>
+            <button
+              onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+              disabled={page === totalPages}
+              className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
       )}
 
-      {/* Preview modal */}
+      {editingContact && (
+        <EmailEditModal contact={editingContact} onClose={() => setEditingContact(null)} />
+      )}
       {previewContact && (
-        <EmailPreviewModal
-          contact={previewContact}
-          onClose={() => setPreviewContact(null)}
-        />
+        <EmailPreviewModal contact={previewContact} onClose={() => setPreviewContact(null)} />
       )}
     </div>
   )

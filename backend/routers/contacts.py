@@ -9,16 +9,18 @@ from sqlalchemy.orm import Session
 
 from backend.database import get_db
 from backend.models import Contact, OutreachSession
-from backend.schemas import ContactOut, ContactPatch
+from backend.schemas import ContactOut, ContactPatch, ContactsPage
 from datetime import datetime
 
 router = APIRouter(prefix="/api/sessions/{session_id}/contacts", tags=["contacts"])
 
 
-@router.get("", response_model=list[ContactOut])
+@router.get("", response_model=ContactsPage)
 def list_contacts(
     session_id: int,
     status: Optional[str] = None,
+    page: int = 1,
+    page_size: int = 50,
     db: Session = Depends(get_db),
 ):
     s = db.get(OutreachSession, session_id)
@@ -29,9 +31,12 @@ def list_contacts(
     if status and status != "all":
         if status in ("pending", "generated", "error"):
             query = query.filter(Contact.generation_status == status)
-        elif status in ("unsent", "sent"):
+        elif status in ("unsent", "sent", "blocked"):
             query = query.filter(Contact.send_status == status)
-    return query.order_by(Contact.id).all()
+
+    total = query.count()
+    items = query.order_by(Contact.id).offset((page - 1) * page_size).limit(page_size).all()
+    return ContactsPage(total=total, page=page, page_size=page_size, items=items)
 
 
 @router.patch("/{contact_id}", response_model=ContactOut)

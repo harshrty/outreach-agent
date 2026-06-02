@@ -27,9 +27,10 @@ export const createSession = (form: FormData) =>
   })
 
 // Contacts
-export const getContacts = (sessionId: number, status?: string) => {
-  const q = status && status !== 'all' ? `?status=${status}` : ''
-  return request<Contact[]>(`/api/sessions/${sessionId}/contacts${q}`)
+export const getContacts = (sessionId: number, status?: string, page = 1, pageSize = 50) => {
+  const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) })
+  if (status && status !== 'all') params.set('status', status)
+  return request<import('../types').ContactsPage>(`/api/sessions/${sessionId}/contacts?${params}`)
 }
 
 export const updateContact = (sessionId: number, contactId: number, patch: { subject?: string; body?: string }) =>

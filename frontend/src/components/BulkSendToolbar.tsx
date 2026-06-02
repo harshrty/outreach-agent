@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { Send, Loader2, X, Filter } from 'lucide-react'
 import { useSessionStore } from '../store/useSessionStore'
 import { startGeneration, sendBulk } from '../api/client'
-import type { Contact } from '../types'
+import type { Contact, Session } from '../types'
 
 interface Props {
   sessionId: number
   contacts: Contact[]
+  session?: Session
   onGenerateStart: () => void
   statusFilter: string
   onStatusFilterChange: (v: string) => void
@@ -15,6 +16,7 @@ interface Props {
 export default function BulkSendToolbar({
   sessionId,
   contacts,
+  session,
   onGenerateStart,
   statusFilter,
   onStatusFilterChange,
@@ -23,7 +25,8 @@ export default function BulkSendToolbar({
   const [bulkError, setBulkError] = useState('')
 
   const selectedList = [...selectedIds]
-  const pendingContacts = contacts.filter((c) => c.generation_status === 'pending')
+  // Use session-level stats for total counts; visible contacts for send targets
+  const pendingTotal = session ? session.contact_count - session.generated_count : contacts.filter((c) => c.generation_status === 'pending').length
   const generatedUnsent = contacts.filter((c) => c.generation_status === 'generated' && c.send_status !== 'sent')
 
   async function handleBulkSend() {
@@ -86,12 +89,12 @@ export default function BulkSendToolbar({
       )}
 
       {/* Re-generate pending */}
-      {pendingContacts.length > 0 && (
+      {pendingTotal > 0 && (
         <button
           onClick={onGenerateStart}
           className="flex items-center gap-1.5 text-sm bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 transition-colors font-medium"
         >
-          ⚡ Generate {pendingContacts.length} emails
+          ⚡ Generate {pendingTotal.toLocaleString()} emails
         </button>
       )}
 

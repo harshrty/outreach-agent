@@ -15,6 +15,13 @@ export interface Contact {
   created_at: string
 }
 
+export interface ContactsPage {
+  total: number
+  page: number
+  page_size: number
+  items: Contact[]
+}
+
 export interface BlacklistEntry {
   id: number
   value: string
